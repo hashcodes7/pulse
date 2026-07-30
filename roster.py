@@ -11,9 +11,11 @@ import os
 import pandas as pd
 
 import config
+import validators
 
 
 def _find_col(df, target):
+
     for col in df.columns:
         if str(col).strip().lower() == target.lower():
             return col
@@ -80,17 +82,27 @@ def load_roster_with_shifts():
 def save_roster_file(uploaded_file):
     """Validates and writes an admin-uploaded Excel file to the roster path.
     Raises ValueError with a readable message if the file doesn't have a
-    'Name' column, so the admin gets a clear error instead of a silent break.
-    The 'Shift' column is optional.
+    'Name' column or contains invalid name entries.
     """
     df = pd.read_excel(uploaded_file)
     name_col = _find_col(df, "name")
     if name_col is None:
         raise ValueError("The uploaded file needs a column named 'Name'.")
 
-    valid_rows = df[df[name_col].astype(str).str.strip() != ""]
-    if valid_rows.empty:
-        raise ValueError("No names found in the 'Name' column.")
+    valid_count = 0
+    for idx, r in df.iterrows():
+        raw_name = str(r[name_col]).strip() if pd.notna(r[name_col]) else ""
+        if not raw_name:
+            continue
+        try:
+            validators.validate_person_name(raw_name)
+            valid_count += 1
+        except ValueError as ve:
+            raise ValueError(f"Row {idx+2}: {ve}")
+
+    if valid_count == 0:
+        raise ValueError("No valid names found in the 'Name' column.")
 
     df.to_excel(config.ROSTER_XLSX_PATH, index=False)
-    return len(valid_rows)
+    return valid_count
+

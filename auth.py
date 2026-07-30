@@ -11,6 +11,7 @@ import secrets
 
 import db
 import config
+import validators
 
 ROLES = ["submitter", "admin"]
 
@@ -20,14 +21,14 @@ def _hash_password(password, salt):
 
 
 def create_account(username, password, display_name="", role="submitter"):
-    username = username.strip().lower()
-    if not username or not password:
-        raise ValueError("Username and password are both required.")
-    if len(password) < 8:
-        raise ValueError("Password needs to be at least 8 characters.")
+    username = validators.validate_username(username)
+    password = validators.validate_password(password)
+    display_name = validators.validate_display_name(display_name) if display_name else username
+    if role not in ROLES:
+        raise ValueError("Invalid role specified.")
     salt = secrets.token_hex(16)
     password_hash = _hash_password(password, salt)
-    db.create_user(username, display_name or username, password_hash, salt, role=role)
+    db.create_user(username, display_name, password_hash, salt, role=role)
 
 
 def verify_login(username, password):

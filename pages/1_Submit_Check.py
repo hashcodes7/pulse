@@ -8,6 +8,7 @@ import alerts
 import roster
 import auth_gate
 import branding
+import validators
 
 st.set_page_config(page_title=f"{branding.APP_NAME} — Submit check", page_icon="\U0001F4DD", layout="wide")
 branding.apply_logo()
@@ -81,18 +82,29 @@ else:
         ticket_ref = st.text_input("Ticket reference (if logged)", placeholder="e.g. INC0012345")
 
     if st.button("Save and continue", type="primary"):
-        submission_id = db.insert_submission(
-            app_id=app_id,
-            item_id=item["item_id"],
-            check_date=str(check_date),
-            shift_code=shift_code,
-            performed_by=performed_by,
-            status=status,
-            comment=comment,
-            verified=verified,
-            actions_taken=actions_taken,
-            ticket_ref=ticket_ref or None,
-        )
+        try:
+            clean_by = validators.validate_person_name(performed_by)
+            clean_comment = validators.validate_comment(comment)
+            clean_ticket = validators.validate_ticket_ref(ticket_ref) if ticket_ref else ""
+            if status in ("Warning", "Fail") and not actions_taken:
+                st.error("Please select at least one action taken when status is Warning or Fail.")
+                st.stop()
+
+            submission_id = db.insert_submission(
+                app_id=app_id,
+                item_id=item["item_id"],
+                check_date=str(check_date),
+                shift_code=shift_code,
+                performed_by=clean_by,
+                status=status,
+                comment=clean_comment,
+                verified=verified,
+                actions_taken=actions_taken,
+                ticket_ref=clean_ticket or None,
+            )
+        except ValueError as ve:
+            st.error(str(ve))
+            st.stop()
         if status in ("Fail", "Warning"):
             open_escs = db.get_open_escalations(app_id)
             esc = next((e for e in open_escs if e["submission_id"] == submission_id), None)

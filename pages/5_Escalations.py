@@ -2,8 +2,9 @@ import streamlit as st
 
 import db
 import branding
+import validators
 
-st.set_page_config(page_title=f"{branding.APP_NAME} — Escalations", page_icon="\u26A0\uFE0F", layout="wide")
+st.set_page_config(page_title=f"{branding.APP_NAME} — Escalations", page_icon="⚠️", layout="wide")
 branding.apply_logo()
 
 st.title("Open escalations")
@@ -37,5 +38,10 @@ else:
                 st.caption(f"Ticket: {esc['ticket_ref']}")
             ack_by = cols[4].text_input("Acknowledged by", key=f"ack_{esc['escalation_id']}")
             if cols[4].button("Acknowledge", key=f"btn_{esc['escalation_id']}", disabled=not ack_by):
-                db.acknowledge_escalation(esc["escalation_id"], ack_by)
-                st.rerun()
+                try:
+                    clean_ack = validators.validate_person_name(ack_by)
+                    db.acknowledge_escalation(esc["escalation_id"], clean_ack)
+                    st.rerun()
+                except ValueError as ve:
+                    cols[4].error(str(ve))
+

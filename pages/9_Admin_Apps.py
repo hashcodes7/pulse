@@ -3,6 +3,7 @@ import streamlit as st
 import db
 import auth_gate
 import branding
+import validators
 
 st.set_page_config(page_title=f"{branding.APP_NAME} — Admin: apps", page_icon="\U0001F5C3", layout="wide")
 branding.apply_logo()
@@ -48,25 +49,36 @@ else:
                     )
                     if st.button("Save cadence", key=f"save_slots_{app['app_id']}"):
                         new_slots = []
+                        valid = True
                         for i, r in edited.iterrows():
                             label = str(r.get("Label", "")).strip()
                             start = str(r.get("Start time (HH:MM)", "")).strip()
-                            if not label or not start:
+                            if not label and not start:
                                 continue
-                            grace = r.get("Grace minutes", 90)
+                            if not label:
+                                st.error(f"Row {i+1}: Label is required.")
+                                valid = False
+                                break
                             try:
-                                grace = int(grace)
-                            except (ValueError, TypeError):
-                                grace = 90
+                                clean_start = validators.validate_start_time(start)
+                                grace = validators.validate_grace_minutes(r.get("Grace minutes", 90))
+                            except ValueError as ve:
+                                st.error(f"Row {i+1}: {ve}")
+                                valid = False
+                                break
                             new_slots.append({
-                                "code": start, "label": label, "start_time": start, "grace_minutes": grace,
+                                "code": clean_start, "label": label, "start_time": clean_start, "grace_minutes": grace,
                             })
-                        if not new_slots:
-                            st.error("Add at least one row with a label and a start time.")
-                        else:
-                            db.update_app_cadence(app["app_id"], "fixed_times", fixed_slots=new_slots)
-                            st.success("Cadence updated.")
-                            st.rerun()
+                        if valid:
+                            if not new_slots:
+                                st.error("Add at least one row with a label and a valid 24-hour start time (HH:MM).")
+                            else:
+                                try:
+                                    db.update_app_cadence(app["app_id"], "fixed_times", fixed_slots=new_slots)
+                                    st.success("Cadence updated.")
+                                    st.rerun()
+                                except ValueError as e:
+                                    st.error(str(e))
 
 st.divider()
 st.subheader("Add a new app")
@@ -102,33 +114,34 @@ with st.form("new_app_form"):
     submitted = st.form_submit_button("Create app", type="primary")
 
 if submitted:
-    if not name.strip() or not app_id_input.strip():
-        st.error("Both application name and app ID are required.")
-    else:
-        clean_id = app_id_input.strip().upper().replace(" ", "_")
-        try:
-            if cadence_type == "Fixed shift times":
-                slots = []
-                for _, r in fixed_slots_df.iterrows():
-                    label = str(r.get("Label", "")).strip()
-                    start = str(r.get("Start time (HH:MM)", "")).strip()
-                    if not label or not start:
-                        continue
-                    grace = r.get("Grace minutes", default_grace)
-                    try:
-                        grace = int(grace)
-                    except (ValueError, TypeError):
-                        grace = int(default_grace)
-                    slots.append({"code": start, "label": label, "start_time": start, "grace_minutes": grace})
-                if not slots:
-                    st.error("Add at least one row with a label and a start time before creating the app.")
+    try:
+        clean_name = validators.validate_app_name(name)
+        clean_id = validators.validate_app_id(app_id_input)
+        clean_grace = validators.validate_grace_minutes(default_grace)
+
+        if cadence_type == "Fixed shift times":
+            slots = []
+            for i, r in fixed_slots_df.iterrows():
+                label = str(r.get("Label", "")).strip()
+                start = str(r.get("Start time (HH:MM)", "")).strip()
+                if not label and not start:
+                    continue
+                if not label:
+                    st.error(f"Slot row {i+1}: Label is required.")
                     st.stop()
-                db.create_app(clean_id, name.strip(), cadence_type="fixed_times",
-                               default_grace_minutes=int(default_grace), fixed_slots=slots)
-            else:
-                db.create_app(clean_id, name.strip(), cadence_type="interval",
-                               interval_minutes=int(interval_minutes), default_grace_minutes=int(default_grace))
-            st.success(f"{name} added. Set up its checklist next on the Admin: checklist page.")
-            st.rerun()
-        except ValueError as e:
-            st.error(str(e))
+                clean_start = validators.validate_start_time(start)
+                grace = validators.validate_grace_minutes(r.get("Grace minutes", clean_grace))
+                slots.append({"code": clean_start, "label": label, "start_time": clean_start, "grace_minutes": grace})
+            if not slots:
+                st.error("Add at least one row with a label and a valid 24-hour start time (HH:MM) before creating the app.")
+                st.stop()
+            db.create_app(clean_id, clean_name, cadence_type="fixed_times",
+                           default_grace_minutes=clean_grace, fixed_slots=slots)
+        else:
+            clean_interval = validators.validate_interval_minutes(interval_minutes)
+            db.create_app(clean_id, clean_name, cadence_type="interval",
+                           interval_minutes=clean_interval, default_grace_minutes=clean_grace)
+        st.success(f"{clean_name} added. Set up its checklist next on the Admin: checklist page.")
+        st.rerun()
+    except ValueError as e:
+        st.error(str(e))

@@ -47,20 +47,30 @@ def replace_checklist_from_file(app_id, uploaded_file):
     nav_col = _find_col(df, "navigation")
 
     items = []
-    for _, r in df.iterrows():
+    for idx, r in df.iterrows():
         task = str(r[task_col]).strip() if pd.notna(r[task_col]) else ""
         activity = str(r[activity_col]).strip() if pd.notna(r[activity_col]) else ""
-        if not task or not activity:
+
+        if not task and not activity:
             continue
+        if not task or len(task) > 200:
+            raise ValueError(f"Row {idx+2}: Task must be a non-empty string under 200 characters.")
+        if not activity or len(activity) > 500:
+            raise ValueError(f"Row {idx+2}: Activity must be a non-empty string under 500 characters.")
+
         sl_no = None
         if sl_no_col is not None and pd.notna(r[sl_no_col]):
             try:
                 sl_no = int(r[sl_no_col])
             except (ValueError, TypeError):
-                sl_no = None
+                raise ValueError(f"Row {idx+2}: Sl No must be a valid integer.")
+
         navigation = ""
         if nav_col is not None and pd.notna(r[nav_col]):
             navigation = str(r[nav_col]).strip()
+            if len(navigation) > 500:
+                raise ValueError(f"Row {idx+2}: Navigation details must be under 500 characters.")
+
         items.append({"sl_no": sl_no, "task": task, "activity": activity, "navigation": navigation})
 
     if not items:
@@ -68,3 +78,4 @@ def replace_checklist_from_file(app_id, uploaded_file):
 
     db.replace_checklist(app_id, items)
     return len(items)
+

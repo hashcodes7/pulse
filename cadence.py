@@ -54,8 +54,8 @@ def current_slot(app_id):
     if not slots:
         return None
     now = su.now_ist().time()
-    slots_sorted = sorted(slots, key=lambda s: s["start"])
-    times = [(s, dtime.fromisoformat(s["start"] + ":00")) for s in slots_sorted]
+    slots_sorted = sorted(slots, key=lambda s: su.parse_time_string(s["start"]))
+    times = [(s, su.parse_time_string(s["start"])) for s in slots_sorted]
     current = times[-1][0]
     for s, t in times:
         if now >= t:

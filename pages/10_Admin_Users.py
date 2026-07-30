@@ -5,8 +5,9 @@ import db
 import auth
 import auth_gate
 import branding
+import validators
 
-st.set_page_config(page_title=f"{branding.APP_NAME} — Admin: users", page_icon="\U0001F510", layout="wide")
+st.set_page_config(page_title=f"{branding.APP_NAME} — Admin: users", page_icon="🔑", layout="wide")
 branding.apply_logo()
 
 user = auth_gate.require_login(min_role="admin")
@@ -45,14 +46,18 @@ st.subheader("Create an account directly")
 st.caption("Same effect as someone signing up themselves — use this if you'd rather set up an "
            "account for someone than have them self-register.")
 with st.form("admin_create_user"):
-    new_username = st.text_input("Username")
-    new_display = st.text_input("Display name")
-    new_password = st.text_input("Password", type="password")
+    new_username = st.text_input("Username", help="3-30 chars, letters/numbers/underscores only.")
+    new_display = st.text_input("Display name", help="Full name, 2-50 chars.")
+    new_password = st.text_input("Password", type="password", help="At least 8 characters.")
     new_role = st.selectbox("Role", ["submitter", "admin"])
     if st.form_submit_button("Create account"):
         try:
-            auth.create_account(new_username, new_password, display_name=new_display, role=new_role)
-            st.success(f"Account '{new_username}' created.")
+            clean_u = validators.validate_username(new_username)
+            clean_d = validators.validate_display_name(new_display)
+            clean_p = validators.validate_password(new_password)
+            auth.create_account(clean_u, clean_p, display_name=clean_d, role=new_role)
+            st.success(f"Account '{clean_u}' created.")
             st.rerun()
         except ValueError as e:
             st.error(str(e))
+

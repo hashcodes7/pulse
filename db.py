@@ -9,6 +9,7 @@ from contextlib import contextmanager
 from datetime import datetime, date
 
 import config
+import validators
 
 
 def get_connection():
@@ -179,6 +180,16 @@ def create_app(app_id, name, cadence_type, interval_minutes=None, default_grace_
     """cadence_type is 'fixed_times' or 'interval'. For 'fixed_times', pass
     fixed_slots as a list of {code, label, start_time, grace_minutes}. For
     'interval', pass interval_minutes (e.g. 60 for hourly)."""
+    app_id = validators.validate_app_id(app_id)
+    name = validators.validate_app_name(name)
+    default_grace_minutes = validators.validate_grace_minutes(default_grace_minutes)
+    if cadence_type == "interval":
+        interval_minutes = validators.validate_interval_minutes(interval_minutes)
+    elif cadence_type == "fixed_times" and fixed_slots:
+        for slot in fixed_slots:
+            validators.validate_start_time(slot.get("start_time") or slot.get("code") or "")
+            validators.validate_grace_minutes(slot.get("grace_minutes", default_grace_minutes))
+
     cadence_label = "shift" if cadence_type == "fixed_times" else "interval"
     with db_cursor(commit=True) as cur:
         cur.execute("SELECT 1 FROM apps WHERE app_id = ?", (app_id,))
@@ -202,6 +213,14 @@ def create_app(app_id, name, cadence_type, interval_minutes=None, default_grace_
 
 def update_app_cadence(app_id, cadence_type, interval_minutes=None, default_grace_minutes=90,
                         fixed_slots=None):
+    default_grace_minutes = validators.validate_grace_minutes(default_grace_minutes)
+    if cadence_type == "interval":
+        interval_minutes = validators.validate_interval_minutes(interval_minutes)
+    elif cadence_type == "fixed_times" and fixed_slots:
+        for slot in fixed_slots:
+            validators.validate_start_time(slot.get("start_time") or slot.get("code") or "")
+            validators.validate_grace_minutes(slot.get("grace_minutes", default_grace_minutes))
+
     cadence_label = "shift" if cadence_type == "fixed_times" else "interval"
     with db_cursor(commit=True) as cur:
         cur.execute(
@@ -272,6 +291,14 @@ def get_submissions_for_shift(app_id, check_date, shift_code):
 
 def insert_submission(app_id, item_id, check_date, shift_code, performed_by, status, comment,
                        verified, actions_taken=None, ticket_ref=None):
+    performed_by = validators.validate_person_name(performed_by)
+    if status not in config.STATUS_OPTIONS:
+        raise ValueError(f"Status must be one of {config.STATUS_OPTIONS}")
+    comment = validators.validate_comment(comment)
+    ticket_ref = validators.validate_ticket_ref(ticket_ref)
+    if status in ("Fail", "Warning") and not actions_taken:
+        raise ValueError("At least one action taken must be selected when status is Warning or Fail.")
+
     now = datetime.now().isoformat(timespec="seconds")
     actions_str = ", ".join(actions_taken) if actions_taken else None
     with db_cursor(commit=True) as cur:
@@ -324,6 +351,7 @@ def get_open_escalations(app_id=None):
 
 
 def acknowledge_escalation(escalation_id, acknowledged_by):
+    acknowledged_by = validators.validate_person_name(acknowledged_by)
     now = datetime.now().isoformat(timespec="seconds")
     with db_cursor(commit=True) as cur:
         cur.execute(
